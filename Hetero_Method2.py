@@ -382,14 +382,19 @@ class Master:
                 print(f"  Singular matrix for pattern {pattern}.")
                 return None, 0
 
-            rep_cid = cid_list[0]
-            pieces  = [h[rep_cid] for h in helpers_curr]
-            fin     = torch.stack(pieces)[:k_target, :]
+            # Aggregate each helper's payloads for this shared failure
+            # pattern, then decode the aggregate once. Repeating one client's
+            # decoded model would omit every other client in the group.
+            pieces = [
+                torch.stack([h[cid] for cid in cid_list]).sum(dim=0)
+                for h in helpers_curr
+            ]
+            fin = torch.stack(pieces)[:k_target, :]
 
             try:
                 decoded_once = torch.linalg.lu_solve(lu, piv, fin)
             except RuntimeError:
-                print(f"  Singular matrix for client {rep_cid}.")
+                print(f"  Singular matrix for pattern {pattern}.")
                 return None, 0
 
             k_actual = k_target
@@ -397,14 +402,13 @@ class Master:
             pattern_ops, _, _, _ = count_decode_ops_for_pattern(k_actual, m_actual)
             total_ops += pattern_ops  
 
-            for cid in cid_list:
-                final_parts.append(rebuild_from_pieces(decoded_once).clone().cpu())
+            final_parts.append(rebuild_from_pieces(decoded_once).clone().cpu())
 
             del fin, decoded_once, pieces
 
         agg = torch.stack(final_parts).sum(dim=0)
 
-        num_clients = len(final_parts)
+        # Count helper-side aggregation plus the final sum across patterns.
         agg_ops = (num_clients - 1) * p
 
         total_ops += agg_ops

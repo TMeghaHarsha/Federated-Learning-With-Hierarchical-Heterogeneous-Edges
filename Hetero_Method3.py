@@ -343,8 +343,13 @@ class Master:
             except RuntimeError:
                 continue
 
-            rep_cid = cid_list[0]
-            pieces = [h[rep_cid] for h in helpers_curr]
+            # Helpers sum the coded payloads from clients sharing this
+            # erasure pattern; linear decoding then recovers their weighted
+            # model sum in one solve.
+            pieces = [
+                torch.stack([h[cid] for cid in cid_list]).sum(dim=0)
+                for h in helpers_curr
+            ]
             B_rhs = torch.stack(pieces)[:k_worst, :]
 
             try:
@@ -352,13 +357,12 @@ class Master:
             except RuntimeError:
                 continue
 
-            for cid in cid_list:
-                final_parts.append(rebuild_from_pieces(decoded_once).clone().cpu())
+            final_parts.append(rebuild_from_pieces(decoded_once).clone().cpu())
 
             del B_rhs, decoded_once, pieces, A_sub, lu, piv
 
-        num_clients_agg = len(final_parts)
-        agg_ops = (num_clients_agg - 1) * p
+        # Count helper-side aggregation plus the final sum across patterns.
+        agg_ops = (num_clients - 1) * p
         total_ops = agg_ops
 
         agg = torch.stack(final_parts).sum(dim=0).to(device)

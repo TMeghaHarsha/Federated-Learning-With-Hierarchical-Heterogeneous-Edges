@@ -387,9 +387,11 @@ class Master:
             helpers_curr = [helpers[x] for x in avail]
 
             if cid_list:
-                rep_cid   = cid_list[0]
                 avail_idx = torch.tensor(avail, device=device)
-                sub       = clients[rep_cid].MDS_CODE[avail_idx, :]
+                # Helpers aggregate all clients sharing this pattern before
+                # the master decodes the group sum. Decoding one client's
+                # payload and repeating it would discard the other clients.
+                sub       = clients[cid_list[0]].MDS_CODE[avail_idx, :]
 
                 try:
                     lu, piv = torch.linalg.lu_factor(sub)
@@ -397,23 +399,23 @@ class Master:
                     print(f"Singular matrix for pattern {failed_key}, s={s_val}.")
                     return None, 0
 
-                pieces_rep = [h[rep_cid] for h in helpers_curr]
-                fin_rep    = torch.stack(pieces_rep)
+                fin_rep = torch.stack([
+                    torch.stack([h[cid] for cid in cid_list]).sum(dim=0)
+                    for h in helpers_curr
+                ])
                 try:
                     decoded_once = torch.linalg.lu_solve(lu, piv, fin_rep)
                 except RuntimeError:
                     print(f" lu_solve failed for pattern {failed_key}, s={s_val}.")
                     return None, 0
 
-                # Reusing decoded result for ALL clients sharing this pattern
-                for cid in cid_list:
-                    final_parts.append(rebuild_from_pieces(decoded_once).clone().cpu())
+                final_parts.append(rebuild_from_pieces(decoded_once).clone().cpu())
 
-                del fin_rep, decoded_once, pieces_rep
+                del fin_rep, decoded_once
 
-        #Aggregation cost
-        num_clients_agg = len(final_parts)
-        agg_ops = (num_clients_agg - 1) * p
+        # Count the additions needed to combine all client contributions.
+        # This includes helper-side sums plus the final sum of decoded groups.
+        agg_ops = (num_clients - 1) * p
         total_ops = agg_ops
         
 

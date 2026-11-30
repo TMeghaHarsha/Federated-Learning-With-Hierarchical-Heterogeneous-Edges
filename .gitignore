@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+femnist_data/
+cnn_amc_hetero_method*.pkl
+cnn_comm_hetero_method*.pkl
+/local_only/
